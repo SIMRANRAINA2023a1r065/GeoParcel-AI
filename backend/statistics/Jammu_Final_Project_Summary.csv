@@ -1,0 +1,14 @@
+Parameter,Result
+U-Net Test mIoU,56.03%
+Land Cover Area,2409.724 km²
+Built-up Area 2024,523.736 km²
+Built-up Area 2025,528.577 km²
+Net Built-up Increase,+4.842 km²
+Vegetation Gain,40.762 km²
+Vegetation Loss,37.183 km²
+Net Vegetation Change,+3.579 km²
+NDVI Increase,559.712 km²
+NDVI Decrease,347.282 km²
+Stable NDVI,1504.950 km²
+Mean NDVI 2024,0.4942
+Mean NDVI 2025,0.5039

@@ -1,0 +1,10 @@
+Class ID,Land Cover,Pixels,Area (Hectares),Area (km2),Percentage (%)
+0,Water,604003,6040.03,60.4,2.5
+1,Trees,8600903,86009.03,860.09,35.66
+2,Grass,266705,2667.05,26.67,1.11
+3,Flooded Vegetation,0,0.0,0.0,0.0
+4,Crops,7327102,73271.02,732.71,30.38
+5,Shrub & Scrub,1481286,14812.86,148.129,6.14
+6,Built-up Area / Settlements,5204947,52049.47,520.495,21.58
+7,Bare Ground,634490,6344.9,63.449,2.63
+8,Snow & Ice,0,0.0,0.0,0.0
