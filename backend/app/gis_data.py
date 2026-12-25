@@ -151,10 +151,17 @@ def get_overview() -> dict[str, Any]:
             "filename": MODEL_CHECKPOINT,
             "exists": model_path.is_file(),
             "size_bytes": model_path.stat().st_size if model_path.is_file() else 0,
-            "architecture": "U-Net",
+            "architecture": "U-Net (ResNet34 encoder)",
+            "in_channels": 4,
             "num_classes": len(LAND_COVER_CLASSES),
-            "inference_ready": False,
-            "inference_note": "Awaiting original U-Net architecture definition and preprocessing code (Stage 5).",
+            "tile_size": 256,
+            "task_type": "multiclass_land_cover_segmentation",
+            "inference_ready": model_path.is_file(),
+            "inference_note": (
+                "ResNet34 U-Net (4-band Sentinel-2 B2/B3/B4/B8 → 9 Dynamic World classes, 256×256 tiled inference)."
+                if model_path.is_file()
+                else f"Checkpoint '{MODEL_CHECKPOINT}' not found in backend/model/. Inference requires the trained .pth file."
+            ),
         },
         "final_report_docx": {
             "filename": FINAL_DOCX_REPORT,

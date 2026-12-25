@@ -81,8 +81,27 @@ export const getTopology = () => request("/topology");
 // Stage 5: Live U-Net inference (4-band Sentinel-2 B2, B3, B4, B8)
 export const getModelStatus = (preload = false) =>
   request(`/model/status${preload ? "?preload=true" : ""}`);
-export const predictLandCover = (image, bands = "1,2,3,4", maxOverlaySize = 1200) =>
-  request("/model/predict", {
+export const getModelInfo = () => request("/model/info");
+export const uploadModelImage = (image, bands = "1,2,3,4") =>
+  request("/model/upload", {
     method: "POST",
-    body: form({ image, bands, max_overlay_size: maxOverlaySize }),
+    body: form({ image, bands }),
   });
+export const predictLandCover = ({ image, uploadId, bands = "1,2,3,4", maxOverlaySize = 1200, jobId } = {}) => {
+  const fields = { bands, max_overlay_size: maxOverlaySize };
+  if (image) fields.image = image;
+  if (uploadId) fields.upload_id = uploadId;
+  if (jobId) fields.job_id = jobId;
+  return request("/model/predict", {
+    method: "POST",
+    body: form(fields),
+  });
+};
+export const getModelJob = (jobId) =>
+  request(`/model/jobs/${encodeURIComponent(jobId)}`);
+export const getPredictions = (limit = 20) =>
+  request(`/model/predictions?limit=${encodeURIComponent(limit)}`);
+export const getPrediction = (predId) =>
+  request(`/model/predictions/${encodeURIComponent(predId)}`);
+export const getPredictionStats = (predId) =>
+  request(`/model/predictions/${encodeURIComponent(predId)}/statistics`);

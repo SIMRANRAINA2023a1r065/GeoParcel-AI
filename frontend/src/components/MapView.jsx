@@ -1,8 +1,8 @@
-import { useEffect } from "react";
+import { memo, useEffect, useMemo } from "react";
 import { MapContainer, TileLayer, GeoJSON, ImageOverlay, Pane, useMap } from "react-leaflet";
 import L from "leaflet";
 import { assetUrl } from "../api";
-import { JAMMU_CENTER, getLayerStyle, popupHtml, sortLayerNames } from "../layerStyles";
+import { JAMMU_DISTRICT_BOUNDS, JAMMU_DISTRICT_CENTER, getLayerStyle, popupHtml, sortLayerNames } from "../layerStyles";
 
 // Zooms the map to visible vector layers and/or visible georeferenced rasters
 function FitToData({
@@ -43,7 +43,11 @@ function FitToData({
         bounds.extend(r.leaflet_bounds);
       }
     });
-    if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24] });
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [24, 24] });
+    } else {
+      map.fitBounds(JAMMU_DISTRICT_BOUNDS, { padding: [24, 24] });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rasterSignal]);
 
@@ -55,6 +59,25 @@ function FitToData({
 
   return null;
 }
+
+const VectorLayerGroup = memo(function VectorLayerGroup({ layers, visible, refreshId }) {
+  const names = useMemo(
+    () => sortLayerNames(Object.keys(layers)).filter((n) => visible[n]),
+    [layers, visible]
+  );
+
+  return names.map((name) => (
+    <GeoJSON
+      key={`${name}-${refreshId}`}
+      data={layers[name]}
+      style={getLayerStyle(name)}
+      onEachFeature={(feature, layer) => {
+        const html = popupHtml(feature);
+        if (html) layer.bindPopup(html);
+      }}
+    />
+  ));
+});
 
 export default function MapView({
   layers,
@@ -70,13 +93,23 @@ export default function MapView({
   fitRasterSignal,
   fitPredSignal,
 }) {
-  const names = sortLayerNames(Object.keys(layers)).filter((n) => visible[n]);
-  const activeRasters = [...rasters]
-    .filter((r) => r.available && r.georeferenced && rasterVisible[r.id] && r.leaflet_bounds && r.overlay_url)
-    .sort((a, b) => (a.z_order ?? 0) - (b.z_order ?? 0));
+  const activeRasters = useMemo(
+    () =>
+      [...rasters]
+        .filter((r) => r.available && r.georeferenced && rasterVisible[r.id] && r.leaflet_bounds && r.overlay_url)
+        .sort((a, b) => (a.z_order ?? 0) - (b.z_order ?? 0)),
+    [rasters, rasterVisible]
+  );
 
   return (
-    <MapContainer center={JAMMU_CENTER} zoom={10} preferCanvas className="map">
+    <MapContainer
+      center={JAMMU_DISTRICT_CENTER}
+      zoom={10}
+      bounds={JAMMU_DISTRICT_BOUNDS}
+      boundsOptions={{ padding: [24, 24] }}
+      preferCanvas
+      className="map"
+    >
       <TileLayer
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         attribution="&copy; OpenStreetMap contributors"
@@ -103,17 +136,7 @@ export default function MapView({
           />
         )}
       </Pane>
-      {names.map((name) => (
-        <GeoJSON
-          key={`${name}-${refreshId}`}
-          data={layers[name]}
-          style={getLayerStyle(name)}
-          onEachFeature={(feature, layer) => {
-            const html = popupHtml(feature);
-            if (html) layer.bindPopup(html);
-          }}
-        />
-      ))}
+      <VectorLayerGroup layers={layers} visible={visible} refreshId={refreshId} />
       <FitToData
         layers={layers}
         visible={visible}

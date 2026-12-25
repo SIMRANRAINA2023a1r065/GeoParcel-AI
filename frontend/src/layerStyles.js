@@ -1,5 +1,11 @@
-// Map centre (Jammu) and everything that decides how each layer looks.
+// Map centre (Jammu city) and verified Jammu District WGS84 bounds (EPSG:4326)
+// Bounds match Jammu_District_Boundary.geojson recorded in U-Net_Training.ipynb (Cell 49).
 export const JAMMU_CENTER = [32.7266, 74.857];
+export const JAMMU_DISTRICT_CENTER = [32.7693, 74.7398];
+export const JAMMU_DISTRICT_BOUNDS = [
+  [32.475815, 74.312608],
+  [33.062711, 75.167021],
+];
 
 export const COLORS = {
   building: "#e11d48",

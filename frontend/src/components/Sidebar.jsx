@@ -46,12 +46,16 @@ export default function Sidebar({
   activeView,
   onSelectView,
   onRunPrediction,
+  predProgress,
+  predictions = [],
   livePrediction,
   livePredVisible,
   onToggleLivePred,
   livePredOpacity,
   onLivePredOpacity,
   onZoomToPrediction,
+  onSelectPrediction,
+  onOpenPredictionStats,
 }) {
   const [img, setImg] = useState(null);
   const [bGeo, setBGeo] = useState(null);
@@ -106,12 +110,16 @@ export default function Sidebar({
       <ModelPanel
         busy={busy}
         onRunPrediction={onRunPrediction}
+        predProgress={predProgress}
+        predictions={predictions}
         livePrediction={livePrediction}
         livePredVisible={livePredVisible}
         onToggleLivePred={onToggleLivePred}
         livePredOpacity={livePredOpacity}
         onLivePredOpacity={onLivePredOpacity}
         onZoomToPrediction={onZoomToPrediction}
+        onSelectPrediction={onSelectPrediction}
+        onOpenPredictionStats={onOpenPredictionStats}
       />
 
       <section className="panel">

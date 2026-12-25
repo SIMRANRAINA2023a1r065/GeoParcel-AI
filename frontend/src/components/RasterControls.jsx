@@ -82,10 +82,15 @@ export default function RasterControls({
         </div>
       )}
 
+      {rasters.length > 0 && !hasAnyAvailable && (
+        <p className="hint warn-text">
+          Source GeoTIFF files not found in <code>backend/rasters/</code>. No placeholder rasters are generated.
+        </p>
+      )}
+
       <button
         className="btn"
         onClick={onFitRasters}
-        disabled={!hasAnyAvailable}
       >
         Zoom to Jammu District
       </button>

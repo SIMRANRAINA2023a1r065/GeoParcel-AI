@@ -21,6 +21,8 @@ export default function Legend({
   figures = [],
   rasterVisible = {},
   showNdviFigure = false,
+  livePrediction = null,
+  livePredVisible = false,
 }) {
   const [showVector, setShowVector] = useState(false);
 
@@ -45,6 +47,14 @@ export default function Legend({
       });
     }
   });
+
+  if (livePrediction && livePredVisible && livePrediction.legend?.length && !seenGroups.has("land_cover")) {
+    activeRasterLegends.unshift({
+      key: "live_prediction",
+      title: "Live U-Net Prediction (9 Classes)",
+      items: livePrediction.legend,
+    });
+  }
 
   if (showNdviFigure) {
     const ndviFig = figures.find((f) => f.id === "ndvi_change");

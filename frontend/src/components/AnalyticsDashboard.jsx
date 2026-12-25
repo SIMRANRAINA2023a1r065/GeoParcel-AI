@@ -3,6 +3,7 @@ import * as api from "../api";
 
 const TABS = [
   { id: "overview", label: "Overview & Downloads" },
+  { id: "predictions", label: "Live U-Net Predictions" },
   { id: "landcover", label: "Land Cover" },
   { id: "change", label: "Change Detection" },
   { id: "builtup", label: "Built-up Expansion" },
@@ -58,13 +59,26 @@ function VisualCard({ visual, title, subtitle, onZoom }) {
   );
 }
 
-export default function AnalyticsDashboard({ onViewRasterOnMap, onBackToMap }) {
-  const [tab, setTab] = useState("overview");
+export default function AnalyticsDashboard({
+  onViewRasterOnMap,
+  onBackToMap,
+  initialTab = "overview",
+  predictions = [],
+  livePrediction = null,
+  onSelectPrediction,
+  onViewPredictionOnMap,
+}) {
+  const [tab, setTab] = useState(initialTab);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [lcScope, setLcScope] = useState("clipped");
   const [matrixUnit, setMatrixUnit] = useState("km2");
   const [lightbox, setLightbox] = useState(null);
+  const [modelInfo, setModelInfo] = useState(null);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   const [data, setData] = useState({
     overview: null,
@@ -81,7 +95,7 @@ export default function AnalyticsDashboard({ onViewRasterOnMap, onBackToMap }) {
     setLoading(true);
     setError("");
     try {
-      const [overview, summary, landCover, change, builtUp, vegetation, spatial, files] =
+      const [overview, summary, landCover, change, builtUp, vegetation, spatial, files, mInfo] =
         await Promise.all([
           api.getGisOverview(),
           api.getProjectSummary(),
@@ -91,8 +105,10 @@ export default function AnalyticsDashboard({ onViewRasterOnMap, onBackToMap }) {
           api.getVegetationStats(),
           api.getSpatialSummary("all"),
           api.getGisFiles(),
+          api.getModelInfo().catch(() => null),
         ]);
       setData({ overview, summary, landCover, change, builtUp, vegetation, spatial, files });
+      setModelInfo(mInfo);
     } catch (e) {
       setError(e.message || "Failed to load GIS analytics data.");
     } finally {
@@ -143,22 +159,22 @@ export default function AnalyticsDashboard({ onViewRasterOnMap, onBackToMap }) {
 
         <div className="dash-two-col">
           <div className="dash-card">
-            <div className="dash-card-title">Model Evaluation Summary</div>
+            <div className="dash-card-title">Model Evaluation Summary (Verified Notebook)</div>
             <table className="dash-table compact">
               <tbody>
-                <tr><td>Architecture</td><td><b>{mm.architecture || "U-Net"}</b></td></tr>
-                <tr><td>Classes</td><td><b>{mm.num_classes ?? 9}</b></td></tr>
-                <tr><td>Input / Labels</td><td><b>{mm.backbone_source || "Sentinel-2 / Dynamic World"}</b></td></tr>
-                <tr><td>Test mIoU (from CSV)</td><td><b className="dash-highlight">{mm.test_miou || "—"}</b></td></tr>
+                <tr><td>Architecture</td><td><b>{modelInfo?.architecture ? `${modelInfo.architecture.model} (${modelInfo.architecture.encoder_name})` : mm.architecture || "ResNet34 U-Net"}</b></td></tr>
+                <tr><td>Input / Output</td><td><b>{modelInfo?.architecture?.in_channels ?? 4} bands (B2, B3, B4, B8) → {mm.num_classes ?? 9} classes</b></td></tr>
+                <tr><td>Task Type</td><td><b>Multiclass Land-Cover (Dynamic World)</b></td></tr>
+                <tr><td>Test mIoU (from notebook/CSV)</td><td><b className="dash-highlight">{mm.test_miou || "—"}</b></td></tr>
                 <tr><td>CRS / Resolution</td><td><b>{mm.crs || "EPSG:32643"} · {mm.resolution_m ?? 10} m</b></td></tr>
                 <tr>
                   <td>Checkpoint Status</td>
-                  <td><b>{data.overview?.model?.exists ? `Available (${fmtBytes(data.overview.model.size_bytes)})` : "Missing"}</b></td>
+                  <td><b>{data.overview?.model?.exists ? `Available (${fmtBytes(data.overview.model.size_bytes)})` : "Missing from backend/model/"}</b></td>
                 </tr>
               </tbody>
             </table>
             <p className="hint" style={{ marginTop: 8 }}>
-              Live U-Net inference will be integrated in Stage 5 after confirming the exact architecture and preprocessing code.
+              Live U-Net predictions are tracked separately in the <b>Live U-Net Predictions</b> tab and never alter verified CSV or vector statistics.
             </p>
           </div>
 
@@ -716,6 +732,196 @@ export default function AnalyticsDashboard({ onViewRasterOnMap, onBackToMap }) {
     );
   };
 
+  const renderPredictions = () => {
+    const active = livePrediction || predictions[0] || null;
+    const clsRows = active?.classes || [];
+    const maxPct = Math.max(1, ...clsRows.map((c) => Number(c.percentage || 0)));
+    const builtUp = active?.built_up_area || clsRows.find((c) => c.class_id === 6);
+
+    return (
+      <div className="dash-section">
+        <div className="dash-section-head">
+          <div>
+            <h3>Live U-Net Model Predictions (Separate from Verified GIS Stats)</h3>
+            <p className="hint">
+              Real-time inference outputs saved under <code>backend/data/predictions/</code>. Existing verified CSV and GeoJSON datasets remain untouched.
+            </p>
+          </div>
+          <div className="dash-btn-row">
+            {active && onViewPredictionOnMap && (
+              <button type="button" className="dash-action-btn" onClick={() => onViewPredictionOnMap(active)}>
+                View Prediction on Map
+              </button>
+            )}
+            {active && (
+              <a
+                className="dash-action-btn secondary"
+                href={api.assetUrl(active.raster_url)}
+                download={`Jammu_UNet_Prediction_${active.prediction_id}.tif`}
+              >
+                Download Prediction GeoTIFF
+              </a>
+            )}
+          </div>
+        </div>
+
+        <div className="dash-source-banner model">
+          <strong>Data Provenance Notice:</strong> Metrics on this tab come strictly from live U-Net inference on uploaded Sentinel-2 imagery.
+          This is a <b>9-class multiclass land-cover segmentation model</b> (not a binary building footprint counter), so class 6 reports pixel-level
+          <b> Built-up Area / Settlements</b> area in m², ha, and km² rather than discrete building polygon counts.
+        </div>
+
+        {!active ? (
+          <div className="dash-card">
+            <div className="dash-card-title">No Live Predictions Generated Yet</div>
+            <p className="hint">
+              Upload a georeferenced 4-band Sentinel-2 GeoTIFF (B2, B3, B4, B8) in the <b>U-Net Live Inference</b> panel on the sidebar to run real inference.
+            </p>
+            {modelInfo && !modelInfo.checkpoint?.exists && (
+              <div className="dash-warn-box" style={{ marginTop: 10 }}>
+                <strong>Checkpoint missing:</strong> Place <code>{modelInfo.checkpoint?.filename}</code> inside <code>backend/model/</code> before running inference.
+              </div>
+            )}
+            {modelInfo && modelInfo.checkpoint?.exists && !modelInfo.dependencies?.ml_ready && (
+              <div className="dash-warn-box" style={{ marginTop: 10 }}>
+                <strong>ML dependencies missing:</strong> Install <code>torch</code> and <code>segmentation-models-pytorch</code> in the backend environment.
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            {predictions.length > 1 && (
+              <div className="dash-card">
+                <div className="dash-card-title">Select Prediction Run ({predictions.length})</div>
+                <div className="dash-btn-row">
+                  {predictions.map((p) => (
+                    <button
+                      key={p.prediction_id}
+                      type="button"
+                      className={`dash-action-btn ${active.prediction_id === p.prediction_id ? "" : "secondary"}`}
+                      onClick={() => onSelectPrediction && onSelectPrediction(p)}
+                    >
+                      {p.input_filename} ({p.prediction_id.slice(0, 6)})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="dash-kpi-grid four">
+              <div className="dash-kpi">
+                <div className="dash-kpi-value">{fmtNum(active.total_area_ha, 2)} ha</div>
+                <div className="dash-kpi-label">Total Predicted Valid Area ({fmtNum(active.total_area_km2, 3)} km²)</div>
+              </div>
+              <div className="dash-kpi warn">
+                <div className="dash-kpi-value">{builtUp ? `${fmtNum(builtUp.area_ha, 2)} ha` : "—"}</div>
+                <div className="dash-kpi-label">Built-up / Settlements Area ({builtUp?.percentage ?? 0}%) — Not building count</div>
+              </div>
+              <div className="dash-kpi">
+                <div className="dash-kpi-value">{fmtNum(active.valid_pixels, 0)}</div>
+                <div className="dash-kpi-label">Valid Predicted Pixels (Nodata: {fmtNum(active.nodata_pixels, 0)})</div>
+              </div>
+              <div className="dash-kpi">
+                <div className="dash-kpi-value">{active.inference_seconds}s</div>
+                <div className="dash-kpi-label">Inference Time ({(active.device || "cpu").toUpperCase()}, {active.tiles_processed ?? "—"} tiles)</div>
+              </div>
+            </div>
+
+            <div className="dash-two-col">
+              <div className="dash-card">
+                <div className="dash-card-title">Input Image &amp; Georeferencing Metadata</div>
+                <table className="dash-table compact">
+                  <tbody>
+                    <tr><td>Filename</td><td><b>{active.input_filename}</b></td></tr>
+                    <tr><td>Prediction ID</td><td><code>{active.prediction_id}</code></td></tr>
+                    <tr><td>CRS</td><td><b>{active.crs}</b></td></tr>
+                    <tr><td>Dimensions</td><td><b>{active.width} × {active.height} px</b></td></tr>
+                    <tr><td>Pixel Resolution</td><td><b>{active.resolution ? `${active.resolution[0]} × ${active.resolution[1]}` : "—"}</b></td></tr>
+                    <tr><td>Bands Used</td><td><b>{active.bands_used?.join(", ")} (B2, B3, B4, B8)</b></td></tr>
+                    <tr><td>Total Valid Area</td><td><b>{fmtNum(active.total_area_m2, 1)} m² ({fmtNum(active.total_area_ha, 3)} ha)</b></td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="dash-card">
+                <div className="dash-card-title">Model &amp; Checkpoint Information</div>
+                <table className="dash-table compact">
+                  <tbody>
+                    <tr><td>Architecture</td><td><b>{active.model?.architecture || "Unet"} ({active.model?.encoder_name || "resnet34"})</b></td></tr>
+                    <tr><td>Checkpoint</td><td><b>{active.model?.checkpoint || modelInfo?.checkpoint?.filename || "Jammu_U-Net_Best_Model.pth"}</b></td></tr>
+                    <tr><td>Checkpoint Epoch</td><td><b>{active.model?.epoch ?? active.model_epoch ?? "—"}</b></td></tr>
+                    <tr><td>Execution Device</td><td><b>{(active.device || "cpu").toUpperCase()}</b></td></tr>
+                    <tr><td>Notebook Val Loss</td><td><b>{active.model?.val_loss ?? modelInfo?.training_config?.best_val_loss ?? "—"}</b></td></tr>
+                    <tr><td>Notebook Test mIoU</td><td><b className="dash-highlight">{modelInfo?.evaluation?.test_miou_pct ?? 56.03}%</b> (offline test split)</td></tr>
+                    <tr><td>Created At</td><td><b>{active.created_at ? new Date(active.created_at).toLocaleString() : "—"}</b></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="dash-card">
+              <div className="dash-card-title">Predicted Class Distribution (%)</div>
+              <div className="dash-bar-list">
+                {clsRows.map((c) => (
+                  <div className="dash-bar-row" key={c.class_id}>
+                    <div className="dash-bar-label">
+                      <span className="dot" style={{ background: c.color }} />
+                      <span>{c.class_id}. {c.name}</span>
+                    </div>
+                    <div className="dash-bar-track">
+                      <div
+                        className="dash-bar-fill"
+                        style={{
+                          width: `${(Number(c.percentage || 0) / maxPct) * 100}%`,
+                          background: c.color,
+                        }}
+                      />
+                    </div>
+                    <div className="dash-bar-val">
+                      <b>{fmtNum(c.percentage, 2)}%</b> · {fmtNum(c.area_ha, 2)} ha
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="dash-card">
+              <div className="dash-card-title">Class-wise Area Statistics (Predicted Raster)</div>
+              <div className="dash-table-wrap">
+                <table className="dash-table">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Land-Cover Class</th>
+                      <th className="num">Pixels</th>
+                      <th className="num">Area (m²)</th>
+                      <th className="num">Area (ha)</th>
+                      <th className="num">Area (km²)</th>
+                      <th className="num">Share (%)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {clsRows.map((c) => (
+                      <tr key={c.class_id}>
+                        <td>{c.class_id}</td>
+                        <td><span className="dot" style={{ background: c.color, marginRight: 6 }} />{c.name}</td>
+                        <td className="num">{fmtNum(c.pixels, 0)}</td>
+                        <td className="num">{fmtNum(c.area_m2, 1)}</td>
+                        <td className="num">{fmtNum(c.area_ha, 3)}</td>
+                        <td className="num">{fmtNum(c.area_km2, 4)}</td>
+                        <td className="num"><b>{fmtNum(c.percentage, 2)}%</b></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="dashboard">
       <div className="dash-topbar">
@@ -754,6 +960,7 @@ export default function AnalyticsDashboard({ onViewRasterOnMap, onBackToMap }) {
         {!loading && !error && (
           <>
             {tab === "overview" && renderOverview()}
+            {tab === "predictions" && renderPredictions()}
             {tab === "landcover" && renderLandCover()}
             {tab === "change" && renderChangeDetection()}
             {tab === "builtup" && renderBuiltUp()}

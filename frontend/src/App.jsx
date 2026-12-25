@@ -5,6 +5,13 @@ import MapView from "./components/MapView";
 import Legend from "./components/Legend";
 import AnalyticsDashboard from "./components/AnalyticsDashboard";
 
+function makeJobId() {
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+    return crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+  }
+  return `job_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`;
+}
+
 export default function App() {
   const [layers, setLayers] = useState({}); // name -> GeoJSON
   const [visible, setVisible] = useState({}); // name -> boolean
@@ -15,9 +22,12 @@ export default function App() {
   const [rasterError, setRasterError] = useState("");
   const [showNdviFigure, setShowNdviFigure] = useState(false);
   const [activeView, setActiveView] = useState("map"); // "map" | "dashboard"
+  const [dashboardTab, setDashboardTab] = useState("overview");
+  const [predictions, setPredictions] = useState([]);
   const [livePrediction, setLivePrediction] = useState(null);
   const [livePredVisible, setLivePredVisible] = useState(false);
   const [livePredOpacity, setLivePredOpacity] = useState(0.85);
+  const [predProgress, setPredProgress] = useState(null);
   const [fitPredSignal, setFitPredSignal] = useState(0);
   const [stats, setStats] = useState({});
   const [busy, setBusy] = useState("");
@@ -86,10 +96,23 @@ export default function App() {
     }
   }, []);
 
+  // Load historical live U-Net predictions (saved under backend/data/predictions/)
+  const loadPredictions = useCallback(async () => {
+    try {
+      const data = await api.getPredictions(20);
+      const list = data.predictions || [];
+      setPredictions(list);
+      setLivePrediction((prev) => prev || list[0] || null);
+    } catch {
+      /* backend may not have prediction history yet */
+    }
+  }, []);
+
   useEffect(() => {
     refresh().catch((e) => notify("error", e.message));
     loadRasters();
-  }, [refresh, loadRasters, notify]);
+    loadPredictions();
+  }, [refresh, loadRasters, loadPredictions, notify]);
 
   // Run a backend action, then reload layers and stats
   const run = useCallback(
@@ -117,19 +140,46 @@ export default function App() {
     setActiveView("map");
     setFitRasterSignal((s) => s + 1);
   };
+  const selectPrediction = useCallback((pred, zoom = false) => {
+    setLivePrediction(pred);
+    setLivePredVisible(true);
+    if (zoom) {
+      setActiveView("map");
+      setFitPredSignal((s) => s + 1);
+    }
+  }, []);
   const runUnetPrediction = useCallback(
-    async (file, bands, onDone) => {
+    async ({ file, uploadId, bands, onDone, onError }) => {
+      const jobId = makeJobId();
       setBusy("Running U-Net inference (256×256 tiles)…");
       setNotice(null);
+      setPredProgress({ job_id: jobId, status: "running", progress_pct: 5, message: "Uploading & validating GeoTIFF…" });
+
+      const pollTimer = setInterval(async () => {
+        try {
+          const job = await api.getModelJob(jobId);
+          setPredProgress(job);
+          if (job.message) setBusy(job.message);
+        } catch {
+          /* job may not be registered yet during upload */
+        }
+      }, 450);
+
       try {
-        const res = await api.predictLandCover(file, bands);
+        const res = await api.predictLandCover({ image: file, uploadId, bands, jobId });
+        clearInterval(pollTimer);
+        setPredProgress({ job_id: jobId, status: "completed", progress_pct: 100, message: `Completed in ${res.inference_seconds}s.` });
         setLivePrediction(res);
         setLivePredVisible(true);
+        setPredictions((prev) => [res, ...prev.filter((p) => p.prediction_id !== res.prediction_id)]);
         setActiveView("map");
         setFitPredSignal((s) => s + 1);
         if (onDone) onDone(res);
         notify("success", `U-Net prediction completed in ${res.inference_seconds}s.`);
       } catch (e) {
+        clearInterval(pollTimer);
+        setPredProgress({ job_id: jobId, status: "failed", progress_pct: 0, message: e.message });
+        if (onError) onError(e.message);
         notify("error", e.message);
       } finally {
         setBusy("");
@@ -160,8 +210,13 @@ export default function App() {
         run={run}
         onFit={() => setFitSignal((s) => s + 1)}
         activeView={activeView}
-        onSelectView={setActiveView}
+        onSelectView={(view) => {
+          setActiveView(view);
+          if (view === "dashboard") setDashboardTab("overview");
+        }}
         onRunPrediction={runUnetPrediction}
+        predProgress={predProgress}
+        predictions={predictions}
         livePrediction={livePrediction}
         livePredVisible={livePredVisible}
         onToggleLivePred={() => setLivePredVisible((v) => !v)}
@@ -171,12 +226,22 @@ export default function App() {
           setActiveView("map");
           setFitPredSignal((s) => s + 1);
         }}
+        onSelectPrediction={(p) => selectPrediction(p, true)}
+        onOpenPredictionStats={() => {
+          setDashboardTab("predictions");
+          setActiveView("dashboard");
+        }}
       />
       <main className="map-wrap">
         {activeView === "dashboard" ? (
           <AnalyticsDashboard
             onViewRasterOnMap={viewRasterOnMap}
             onBackToMap={() => setActiveView("map")}
+            initialTab={dashboardTab}
+            predictions={predictions}
+            livePrediction={livePrediction}
+            onSelectPrediction={(p) => selectPrediction(p, false)}
+            onViewPredictionOnMap={(p) => selectPrediction(p, true)}
           />
         ) : (
           <>
@@ -199,6 +264,8 @@ export default function App() {
               figures={figures}
               rasterVisible={rasterVisible}
               showNdviFigure={showNdviFigure}
+              livePrediction={livePrediction}
+              livePredVisible={livePredVisible}
             />
             {showNdviFigure && ndviFig?.available && (
               <div className="ndvi-modal" role="dialog" aria-label="NDVI Change Map">

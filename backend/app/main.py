@@ -138,11 +138,42 @@ def fc_geoms(fc):
 
 
 # ---------------------------------------------------------------- raster helpers
+_ALLOWED_RASTER_EXTS = {".tif", ".tiff", ".geotiff"}
+_MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "1024"))
+_MAX_UPLOAD_BYTES = _MAX_UPLOAD_MB * 1024 * 1024
+
+
 def save_upload(up: UploadFile) -> str:
-    suffix = Path(up.filename or "x.tif").suffix or ".tif"
+    suffix = Path(Path(up.filename or "x.tif").name).suffix.lower() or ".tif"
+    if suffix not in _ALLOWED_RASTER_EXTS:
+        raise HTTPException(
+            400,
+            f"Unsupported raster format '{suffix}'. Upload a GeoTIFF (.tif, .tiff, .geotiff).",
+        )
     fd, path = tempfile.mkstemp(suffix=suffix)
-    with os.fdopen(fd, "wb") as f:
-        shutil.copyfileobj(up.file, f)
+    total = 0
+    try:
+        with os.fdopen(fd, "wb") as f:
+            while True:
+                chunk = up.file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > _MAX_UPLOAD_BYTES:
+                    raise HTTPException(413, f"Uploaded file exceeds {_MAX_UPLOAD_MB} MB limit.")
+                f.write(chunk)
+    except Exception:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        raise
+    if total <= 0:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        raise HTTPException(400, "Uploaded file is empty.")
     return path
 
 
@@ -529,7 +560,7 @@ def topology():
     return topology_checks()
 from .report import router as report_router
 from .routers.gis import router as gis_router
-app.include_router(model_router)
+from .routers.model import router as model_router
 app.include_router(report_router)
 app.include_router(gis_router)
 app.include_router(model_router)
@@ -609,15 +640,18 @@ def stats():
 
     if db.db_enabled():
         out.update(db.spatial_summary_db(LAYER_NAMES))
+        bc_count = out["layers"].get("buildings_classical", 0)
+        rc_count = out["layers"].get("roads_classical", 0)
 
     else:
-        # Load only valid GIS geometries
-        b_geoms = usable_geometries(load_layer("buildings"))
-        r_geoms = usable_geometries(load_layer("roads"))
+        # Load each layer once (avoid re-reading large GeoJSON files)
+        loaded_layers = {name: load_layer(name) for name in LAYER_NAMES}
+        b_geoms = usable_geometries(loaded_layers["buildings"])
+        r_geoms = usable_geometries(loaded_layers["roads"])
 
         # Convert to metric coordinates
         b = to_metric(b_geoms) if b_geoms else []
-        
+
         built_up_m2 = sum(
             float(g.area)
             for g in b
@@ -642,9 +676,11 @@ def stats():
         }
 
         out["layers"] = {
-            name: len(load_layer(name)["features"])
-            for name in LAYER_NAMES
+            name: len(fc["features"])
+            for name, fc in loaded_layers.items()
         }
+        bc_count = out["layers"].get("buildings_classical", 0)
+        rc_count = out["layers"].get("roads_classical", 0)
 
     # Preserve existing frontend compatibility
     if "connectivity" in out:
@@ -672,8 +708,6 @@ def stats():
         out["vegetation"] = v
 
     # Track separate classical RGB extraction counts without affecting verified stats
-    bc_count = len(load_layer("buildings_classical")["features"])
-    rc_count = len(load_layer("roads_classical")["features"])
     if bc_count or rc_count:
         out["classical"] = {
             "buildings_count": bc_count,
