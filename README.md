@@ -102,28 +102,31 @@ GeoParcel-AI/
 ### 1. Backend (FastAPI + PyTorch)
 
 ```powershell
-cd "Z:\Minor Project\GeoParcel-AI\backend"
+cd backend
+
 python -m venv .venv
 .\.venv\Scripts\activate
+
 pip install -r requirements.txt
-# Optional: copy .env.example to .env to customize paths/CORS/DATABASE_URL
+
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-- API root: `http://127.0.0.1:8000`
-- Interactive Swagger docs: `http://127.0.0.1:8000/docs`
+- API Root: `http://127.0.0.1:8000`
+- Swagger API Documentation: `http://127.0.0.1:8000/docs`
 
 ### 2. Frontend (React + Vite)
 
 ```powershell
-cd "Z:\Minor Project\GeoParcel-AI\frontend"
+cd frontend
+
 npm install
+
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
-- Web application: `http://127.0.0.1:5173`
-- Production build: `npm run build` (output in `frontend/dist/`)
-
+- Web Application: `http://127.0.0.1:5173`
+- Production Build: `npm run build`
 ---
 
 ## Dataset & Model Checkpoint Requirements
